@@ -15,6 +15,10 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.Window
 import android.widget.*
+import android.util.LruCache
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,6 +38,11 @@ class MainActivity : Activity() {
     private lateinit var appGrid: GridLayout
     private lateinit var drawerSearch: EditText
     private var allApps: List<ResolveInfo> = emptyList()
+    private val iconCache = object : LruCache<String, android.graphics.drawable.Drawable>(180) {}
+    private val iconWorkers = ThreadPoolExecutor(
+        2, 2, 30, TimeUnit.SECONDS, LinkedBlockingQueue(64),
+        ThreadPoolExecutor.DiscardOldestPolicy()
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,8 +151,8 @@ class MainActivity : Activity() {
         val width = (resources.displayMetrics.widthPixels - 40) / count
         val visible = when (homeLayout) {
             "Minimal" -> allApps.take(8)
-            "List" -> allApps.take(14)
-            else -> allApps.take(16)
+            "List" -> allApps.take(12)
+            else -> allApps.take(12)
         }
         visible.forEach { info ->
             appGrid.addView(appCell(info, homeLayout == "List"), GridLayout.LayoutParams().apply {
@@ -156,15 +165,32 @@ class MainActivity : Activity() {
 
     private fun appCell(info: ResolveInfo, listMode: Boolean): LinearLayout {
         val component = ComponentName(info.activityInfo.packageName, info.activityInfo.name)
-        val drawable = selectedPack?.let { iconPacks.loadIcon(it, component) } ?: info.loadIcon(packageManager)
+        val key = component.flattenToString() + "|" + (selectedPack ?: "system")
+        val iconView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageDrawable(null)
+            contentDescription = info.loadLabel(packageManager).toString()
+            tag = key
+        }
+        val cached = iconCache.get(key)
+        if (cached != null) iconView.setImageDrawable(cached)
+        else {
+            iconWorkers.execute {
+                val drawable = (selectedPack?.let { iconPacks.loadIcon(it, component) })
+                    ?: try { info.loadIcon(packageManager) } catch (_: Exception) { null }
+                if (drawable != null) {
+                    iconCache.put(key, drawable)
+                    iconView.post {
+                        if (iconView.tag == key) iconView.setImageDrawable(drawable)
+                    }
+                }
+            }
+        }
         return LinearLayout(this).apply {
             orientation = if (listMode) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(4, 7, 4, 7)
-            addView(ImageView(this@MainActivity).apply {
-                setImageDrawable(drawable)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(if (listMode) 42 else 43, if (listMode) 42 else 43))
+            addView(iconView, LinearLayout.LayoutParams(if (listMode) 42 else 43, if (listMode) 42 else 43))
             addView(label(info.loadLabel(packageManager).toString(), if (listMode) 14f else 11f).apply {
                 gravity = if (listMode) Gravity.CENTER_VERTICAL else Gravity.CENTER
                 maxLines = 1
