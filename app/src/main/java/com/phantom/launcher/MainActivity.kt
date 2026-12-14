@@ -1,6 +1,7 @@
 package com.phantom.launcher
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -33,7 +34,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(20, 34, 20, 16)
-            setBackgroundColor(background)
+            setBackgroundColor(this@MainActivity.background)
         }
         root.addView(TextView(this).apply {
             text = "PHANTOM"
@@ -46,17 +47,17 @@ class MainActivity : Activity() {
             text = "YOUR SPACE. YOUR RULES."
             textSize = 10f
             letterSpacing = .16f
-            setTextColor(accent)
+            setTextColor(this@MainActivity.accent)
             setPadding(0, 3, 0, 20)
         })
         search = EditText(this).apply {
             hint = "Search apps"
-            singleLine = true
+            isSingleLine = true
             textSize = 15f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             setPadding(16, 8, 16, 8)
-            setBackgroundColor(tile)
+            setBackgroundColor(this@MainActivity.tile)
         }
         root.addView(search, LinearLayout.LayoutParams(-1, 52))
         val actions = LinearLayout(this).apply {
