@@ -7,11 +7,14 @@ import android.graphics.drawable.Drawable
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 data class IconPack(val packageName: String, val label: String)
 
 class IconPackManager(private val context: Context) {
     private val pm = context.packageManager
+    private val appFilterCache = ConcurrentHashMap<String, Map<String, String>>()
+    private val iconCache = ConcurrentHashMap<String, Drawable>()
 
     fun findPacks(): List<IconPack> {
         val actions = listOf(
@@ -34,18 +37,19 @@ class IconPackManager(private val context: Context) {
     }
 
     fun loadIcon(packPackage: String, component: ComponentName): Drawable? {
+        val cacheKey = packPackage + "|" + component.flattenToString()
+        iconCache[cacheKey]?.let { return it }
         val resources = try { pm.getResourcesForApplication(packPackage) } catch (_: Exception) { return null }
-        val mapping = parseAppFilter(packPackage)[component.flattenToString()]
-            ?: parseAppFilter(packPackage)[component.packageName]
-            ?: return null
-        val id = resources.getIdentifier(mapping, "drawable", packPackage)
-            .takeIf { it != 0 }
+        val mappings = parseAppFilter(packPackage)
+        val mapping = mappings[component.flattenToString()] ?: mappings[component.packageName] ?: return null
+        val id = resources.getIdentifier(mapping, "drawable", packPackage).takeIf { it != 0 }
             ?: resources.getIdentifier(mapping, "mipmap", packPackage)
         if (id == 0) return null
-        return try { resources.getDrawable(id, null) } catch (_: Exception) { null }
+        return try { resources.getDrawable(id, null).also { iconCache[cacheKey] = it } } catch (_: Exception) { null }
     }
 
     private fun parseAppFilter(packPackage: String): Map<String, String> {
+        appFilterCache[packPackage]?.let { return it }
         val resources = try { pm.getResourcesForApplication(packPackage) } catch (_: Exception) { return emptyMap() }
         val xmlId = resources.getIdentifier("appfilter", "xml", packPackage)
         if (xmlId == 0) return emptyMap()
@@ -68,6 +72,7 @@ class IconPackManager(private val context: Context) {
                 }
             }
         } catch (_: Exception) { }
+        appFilterCache[packPackage] = result
         return result
     }
 }
